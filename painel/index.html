@@ -1,0 +1,87 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tracecom · Opções binárias</title>
+<style>
+*{box-sizing:border-box}body{background:#0b1320;color:#eef5ff;font:16px system-ui;margin:auto;max-width:960px;padding:4vw}header,article,.line{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}header{margin-bottom:24px}h1{letter-spacing:-1px;margin:0}small,label{color:#adbed2;font-size:14px}h2{font-size:19px;margin:0 0 18px}section{padding:24px;background:#131f30;border:1px solid #273749;border-radius:18px;margin:16px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:18px}input,select,button{font:inherit;padding:13px;border-radius:10px;border:1px solid #415167;background:#0d1725;color:white}input,select{width:100%;margin-top:6px;font-size:16px}button{font-weight:650;cursor:pointer}button:disabled{opacity:.42;cursor:default}.line button{flex:1;color:#081522;border:none}#up{background:#54dfb2}#down{background:#ff8997}article{border-top:1px solid #314055;padding:16px 0}#notice,.real #balance{color:#ffbc74}#total{margin:24px 0}b{color:#54dfb2}#log{overflow-wrap:anywhere}
+</style>
+<header><div><h1><b>↗</b> Tracecom</h1><small>IQ Option · Opções binárias</small></div><div><select id="mode" aria-label="Conta"><option value="4">4 · Demonstração</option><option value="1">1 · REAL</option></select></div><strong id="balance">Conectando…</strong></header>
+<section><h2>Abrir negociações</h2><div class="grid">
+<label>Ativo e retorno<select id="asset"></select></label><label>Vencimento local<select id="expiry"></select></label>
+<label>Valor por ordem<input id="amount" type="number" min="0.01" step="0.01" placeholder="0,00"></label>
+<label>Quantidade<input id="count" type="number" min="1" max="10" value="1"></label></div>
+<div id="total"></div><div class="line"><button id="up" disabled>↑ Alta</button><button id="down" disabled>↓ Baixa</button></div>
+<p id="notice" role="status"></p><div id="log"></div></section>
+<section><header><h2>Posições abertas</h2><button id="refresh">Atualizar</button></header><div id="positions"></div></section>
+<small>Até 10 aberturas e vendas por minuto. Ordens do mesmo lote podem ter resultados diferentes. A cotação de venda pode mudar até a execução.</small>
+<script>
+const $=id=>document.getElementById(id),mode=$('mode'),asset=$('asset'),expiry=$('expiry'),amount=$('amount'),count=$('count')
+let state,loading=false
+const money=n=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:state.currency}).format(n)
+const time=t=>new Date(t*1000).toLocaleString('pt-BR')
+const picked=()=>state?.list.find(a=>a.asset_id===+asset.value)
+function totals(){
+ const valid=state&&picked()&&expiry.value&&amount.value&&amount.checkValidity()&&count.value&&count.checkValidity()
+ $('total').textContent=valid?'Total em '+count.value+' ordem(ns) · '+money(Math.round(+amount.value*100)*+count.value/100):'Escolha o ativo, o vencimento e o valor.'
+ $('up').disabled=$('down').disabled=!valid||loading
+}
+function dates(previous=''){
+ expiry.replaceChildren(new Option('Escolha…',''),...(picked()?.expirations||[]).map(t=>new Option(time(t),t)))
+ expiry.value=previous
+ totals()
+}
+async function api(p){
+ const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...p,mode:+mode.value})})
+ const data=await r.json()
+ if(!r.ok)throw Error(data.error)
+ return data
+}
+function draw(){
+ const old=asset.value,date=expiry.value
+ $('balance').textContent=(mode.value==='1'?'REAL · ':'Demo · ')+money(state.amount)
+ asset.replaceChildren(new Option('Escolha…',''),...state.list.map(a=>new Option(a.name+' · '+a.profit_percent+'%',a.asset_id)))
+ asset.value=old
+ dates(date)
+ $('positions').replaceChildren()
+ if(!state.open.length)$('positions').textContent='Nenhuma negociação aberta nesta conta.'
+ for(const row of state.open){
+ const item=document.createElement('article'),btn=document.createElement('button')
+ item.textContent=row.asset_name+' · '+row.direction+' · '+money(row.amount)+' · #'+row.position_id+' · '+row.seconds_remaining+' s'
+ btn.disabled=!Number.isFinite(row.sell_profit)
+ btn.textContent=btn.disabled?'Venda indisponível':'Vender · líquido '+money(row.sell_profit)
+ btn.onclick=()=>trade({action:'sell',id:row.position_id,quote:row.sell_profit},'Vender '+row.asset_name+' #'+row.position_id+'? Resultado estimado '+money(row.sell_profit)+'. A cotação pode mudar.')
+ item.append(btn);$('positions').append(item)
+ }
+}
+async function update(order){
+ if(loading)return
+ loading=true;mode.disabled=true;$('refresh').disabled=true;totals()
+ $('notice').textContent=order?'Enviando…':'Atualizando…'
+ try{
+ if(order){
+ try{$('log').textContent=(await api(order)).results.join(' • ')}
+ catch(e){$('log').textContent=e.message+' Verifique a IQ antes de repetir.'}
+ }
+ state=await api({action:'state'})
+ draw()
+ $('notice').textContent='Atualizado às '+new Date().toLocaleTimeString()
+ }catch(e){state=null;$('positions').replaceChildren();$('balance').textContent='Indisponível';$('notice').textContent=e.message}
+ finally{loading=false;mode.disabled=false;$('refresh').disabled=false;totals()}
+}
+function trade(p,message){
+ if(loading||!state)return
+ const real=mode.value==='1'
+ if(real?prompt('DINHEIRO REAL\n'+message+'\nDigite REAL para confirmar.')!=='REAL':!confirm('DEMO\n'+message))return
+ update({...p,ticket:state.ticket,confirm:real?'REAL':''})
+}
+function openBatch(direction){
+ const a=picked()
+ trade({action:'open',asset:a.asset_id,direction,percent:a.profit_percent,expired:+expiry.value,count:+count.value,amount:+amount.value},a.name+' · '+direction+' · '+a.profit_percent+'% · '+time(+expiry.value)+'\n'+count.value+' × '+money(+amount.value)+' = '+money(+count.value*+amount.value))
+}
+mode.onchange=()=>{document.body.classList.toggle('real',mode.value==='1');state=null;amount.value=asset.value=expiry.value='';count.value=1;$('positions').replaceChildren();$('balance').textContent='…';$('log').textContent='';update()}
+asset.onchange=()=>dates()
+amount.oninput=count.oninput=expiry.onchange=totals
+$('up').onclick=()=>openBatch('call')
+$('down').onclick=()=>openBatch('put')
+$('refresh').onclick=()=>update()
+mode.value='4';update()
+setInterval(()=>{if(!document.hidden&&!loading)update()},12000)
+</script></html>

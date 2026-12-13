@@ -105,3 +105,9 @@
 - Teste offline: `node diagnostic-results/bot-v21-entry-regression.mjs`; reproduz o bloqueio e valida entrada elegível com OHLC preservado. Sintaxe e diff verificados.
 - Nenhuma conexão ou ordem IQ foi executada. Aceite/settlement pelo broker permanecem sem validação ao vivo.
 - Backup de banco tentado via scripts/backup-config.mjs; indisponível neste ambiente (dependência pg e credenciais do banco ausentes). Backups anteriores preservados; cópia do script corrigido em backups/v21-execution-fix/.
+
+## Painel manual independente · 13/12/2026
+
+Diretório /painel. Opções binárias pelo MCP da IQ, sem automação ou alteração da estratégia V3. A seleção 4 usa training e 1 usa regular. O servidor resolve o balance_id em cada ação. Conta real exige confirmação por lote ou venda. Lotes independentes podem ter execução parcial. Confira a corretora antes de repetir uma operação sem confirmação.
+
+Destino previsto no Railway paidogame, projeto MOTICOM, serviço separado tracecom, raiz /painel com Dockerfile, uma réplica, domínio público Railway e healthcheck /health. Variáveis privadas IQ_MCP_TOKEN (sem Bearer) e PANEL_PASSWORD (senha aleatória com pelo menos 24 caracteres). Usuário tracecom. Não expor a porta por HTTP público. Testes isolados com node --test painel/server.test.mjs. Este serviço não utiliza Supabase.
